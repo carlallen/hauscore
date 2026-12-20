@@ -96,7 +96,27 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
         
+      # ghcr.io intermittently returns 429 Too Many Requests while pulling the
+      # base image layers. Try once, and if that fails wait and retry.
       - name: Build and push
+        id: build
+        continue-on-error: true
+        uses: docker/build-push-action@v7
+        with:
+          platforms: linux/amd64,linux/arm64
+          # Only publish from the default branch; pull requests just build
+          push: ${{ github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          file: ./Containerfile
+          context: .
+          tags: ${{ steps.metadata.outputs.tags }}
+          labels: ${{ steps.metadata.outputs.labels }}
+
+      - name: Wait before retry
+        if: steps.build.outcome == 'failure'
+        run: sleep 120
+
+      - name: Build and push (retry)
+        if: steps.build.outcome == 'failure'
         uses: docker/build-push-action@v7
         with:
           platforms: linux/amd64,linux/arm64
